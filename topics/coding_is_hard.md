@@ -1,3 +1,7 @@
+---
+---
+[← Topics](../takes)
+
 ## Why coding is somewhat still hard
 
 Well, you've always heard a lot of engineers say 'writing code is the easy 
@@ -194,3 +198,7 @@ been solved, or 'writing the code is the easy part'. You know maybe I haven't
 prompted enough, or haven't spent an hour tweaking a `claude.md` file or I'm 
 simply the holding the tool wrong, but there's only so much you can get away 
 with 
+
+---
+
+[← Topics](../takes) · [Next: Drafts →](./drafts)

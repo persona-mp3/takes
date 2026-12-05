@@ -11,7 +11,9 @@
     padding: 2rem;
   }
   a { color: #83a598; }
+  .avatar { width: 80px; height: 80px; border-radius: 50%; object-fit: cover; display: block; margin-bottom: 1rem; }
 </style>
 </head>
-<body>{{ content }}</body>
+<body><img src="{{ site.baseurl }}/assets/gremlin.jpg" class="avatar" alt="Rakim" />
+{{ content }}</body>
 </html>

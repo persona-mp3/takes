@@ -1,3 +1,7 @@
+---
+---
+[← Topics](../takes)
+
 In the big '26, it's obvious that it's hard for jnr developers right now because of
 AI. Reason being, that the tasks assigned to juniors are being automated away, 
 or the things that made juniors in such company become senior. While alot of people
@@ -41,3 +45,6 @@ can take alook at them especially the one you might be working on. Hellsing, (mo
 because of Jon Gjgenset that I know this company) also has open sourced some tooling
 they use internally and algorithms too
 
+---
+
+[← Previous: Code looks cheap](./coding_is_hard) · [Topics](../takes)
