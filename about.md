@@ -1,3 +1,3 @@
 ---
 ---
-[← back](/)
+[← back]({{ site.baseurl }}/)

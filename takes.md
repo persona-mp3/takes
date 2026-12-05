@@ -1,6 +1,6 @@
 ---
 ---
-[← back](/)
+[← back]({{ site.baseurl }}/)
 
 On aspects of Software Engineering
 

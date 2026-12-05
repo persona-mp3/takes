@@ -10,4 +10,4 @@ I'm interested in writing robust software within domains of distributed systems,
 
 ---
 
-[Topics](./takes) · [GitHub](https://github.com/persona-mp3)
+[Topics]({{ site.baseurl }}/takes) · [GitHub](https://github.com/persona-mp3)
