@@ -1,4 +1,13 @@
-on aspects of software engineering
+---
+---
+## Daniel
 
-1. [Code looks cheap until it isn't](./topics/coding_is_hard.md)
-1. [Drafts](./topics/drafts.md)
+Software Engineer at the Department for Work and Pensions.
+
+I write about parts of my work, side projects and sometimes, the software industry as a whole.
+
+I'm interested in writing robust software within domains of distributed systems, consensus and network protocols. At the moment, I enjoy writing Rust and Go. I write in Java so I'm employable.
+
+---
+
+[Topics](./takes) · [GitHub](https://github.com/persona-mp3)
