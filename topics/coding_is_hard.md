@@ -1,6 +1,6 @@
 ---
 ---
-[← Topics](../takes)
+[← Topics](/takes/takes)
 
 ## Why coding is somewhat still hard
 
@@ -201,4 +201,4 @@ with
 
 ---
 
-[← Topics](../takes) · [Next: Drafts →](./drafts)
+[← Topics](/takes/takes) · [Next: Drafts →](./drafts)

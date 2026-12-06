@@ -1,6 +1,6 @@
 ---
 ---
-[← back](../)
+[← back](/takes/)
 
 On aspects of Software Engineering
 

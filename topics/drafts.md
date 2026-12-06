@@ -1,6 +1,6 @@
 ---
 ---
-[← Topics](../takes)
+[← Topics](/takes/takes)
 
 In the big '26, it's obvious that it's hard for jnr developers right now because of
 AI. Reason being, that the tasks assigned to juniors are being automated away, 
@@ -47,4 +47,4 @@ they use internally and algorithms too
 
 ---
 
-[← Previous: Code looks cheap](./coding_is_hard) · [Topics](../takes)
+[← Previous: Code looks cheap](./coding_is_hard) · [Topics](/takes/takes)
