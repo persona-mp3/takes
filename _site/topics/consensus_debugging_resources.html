@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body {
+    background-color: #1d2021;
+    color: white;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 2rem;
+  }
+  a { color: #83a598; }
+  .avatar { width: 80px; height: 80px; border-radius: 50%; object-fit: cover; display: block; margin-bottom: 1rem; }
+  pre { background: #282828; padding: 1rem; overflow-x: auto; border-radius: 4px; }
+  code { font-family: inherit; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #504945; padding: 0.4rem 0.8rem; }
+</style>
+</head>
+<body><img src="/assets/gremlin.jpg" class="avatar" alt="profile picture of a gremlin" />
+<p><a href="/takes/takes">← Topics</a></p>
+
+<h2 id="why-resource-handling-is-important">Why resource handling is important: infinite explosion bug</h2>
+<p>In Raft consensus, when a node has not received a heartbeat from a leader
+within some set timeframe, it reaches out to other nodes over the network and
+asks for their vote. During test runs, it's sufficient to run 3- or 5-node
+clusters with reasonable time constraints between heartbeats and election
+timeouts. To trigger this bug, I had scaled the cluster to 13 nodes and kept
+the timeout more or less the same. While one might assume this would lead to
+more elections and possibly instability, it caused an infinite election and an
+increase in resource usage.</p>
+<p>For this test, the 13-node cluster was run as a single process instead of using
+different processes or computers. This helped identify that the bug existed and
+made debugging easier.</p>
+<h3 id="1-constraints">1. Constraints</h3>
+<hr />
+<p>These were the constraints used across different runs of the application:</p>
+<ul>
+<li>heartbeat interval: 400ms</li>
+<li>minimum election interval: 1000ms</li>
+<li>maximum election interval: 1300ms</li>
+<li>all nodes were run as a single process</li>
+</ul>
+<p>The application was monitored via <code>pprof</code> and the race detector, and each run
+had a different runtime.</p>
+<p>The metrics for identifying resource usage were primarily the number of
+goroutines spawned for each run. Later on, I was able to trace this back to the
+number of elections a cluster had undergone over time. These routines
+represented an RPC connection (new or already existing) in transit, sending or
+receiving data, or a live connection held with a peer.</p>
+<h3 id="2-results">2. Results</h3>
+<hr />
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>elections_passed</th>
+<th style="text-align: right;">goroutines_spawned</th>
+<th>artefacts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td style="text-align: right;">97</td>
+<td><a href="https://github.com/persona-mp3/fsm/blob/main/bugs/resources/rpc-conn-1.txt">rpc-conn-1.txt</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td style="text-align: right;">147</td>
+<td><a href="https://github.com/persona-mp3/fsm/blob/main/bugs/resources/rpc-conn-2.txt">rpc-conn-2.txt</a></td>
+</tr>
+<tr>
+<td>9</td>
+<td style="text-align: right;">289</td>
+<td><a href="https://github.com/persona-mp3/fsm/blob/main/bugs/resources/rpc-conn-3.txt">rpc-conn-3.txt</a></td>
+</tr>
+</tbody>
+</table></div>
+<h5>Note: From now on, we'll use the first run as a reference. Everything else said still applies to other runs, except where otherwise stated.</h5>
+<p>For each log, the root cause can be identified by looking at how many other
+nodes a single node is currently in contact with over the network. I was able
+to get this by looking at <code>net/rpc.(*Client).input</code> from within the stack
+trace. Since a node has to reach 12 other nodes within the cluster, excluding
+itself (during the candidate/election state):</p>
+<pre><code class="language-text">12 @ 0x4c852e 0x487d77 0x4c76e5 0x575f71 0x577af9 0x577acf 0x6536cb 0x667f4d 0x5cbf18 0x535411 0x5de545 0x5de4d8 0x5ebed8 0x5ec57e 0x5ecc45 0x5ec90e 0x96aa0f 0x9693d2 0x4d01c1
+#   0x5ebed7    encoding/gob.(*Decoder).recvMessage+0x77        /nix/store/33fw5m31lfcnk4ff2f0df7j2bxnh8lgk-go-1.26.3/share/go/src/encoding/gob/decoder.go:84
+#   0x96aa0e    net/rpc.(*gobClientCodec).ReadResponseHeader+0x4e   /nix/store/33fw5m31lfcnk4ff2f0df7j2bxnh8lgk-go-1.26.3/share/go/src/net/rpc/client.go:228
+#   0x9693d1    net/rpc.(*Client).input+0x111               /nix/store/33fw5m31lfcnk4ff2f0df7j2bxnh8lgk-go-1.26.3/share/go/src/net/rpc/client.go:109
+
+</code></pre>
+<p>So all node goroutines are blocked on the <code>net/rpc.(*Client).input</code> call,
+waiting to receive some data from the respective client. We can also infer
+that, since each node goroutine is waiting on a reply from a client, other
+clients are waiting for their own replies. We can see this in
+<code>net/rpc.(*Server).ServeConn</code>:</p>
+<pre><code class="language-text">12 @ 0x4c852e 0x487d77 0x4c76e5 0x575f71 0x577af9 0x577acf 0x6536cb 0x667f4d 0x5cbf18 0x535411 0x5de545 0x5de4d8 0x5ebed8 0x5ec57e 0x5ecc45 0x5ec90e 0x96df0f 0x9701cd 0x96fc9c 0x96eec7 0x96ed58 0x4d01c1
+#   0x96df0e    net/rpc.(*gobServerCodec).ReadRequestHeader+0x4e    /nix/store/33fw5m31lfcnk4ff2f0df7j2bxnh8lgk-go-1.26.3/share/go/src/net/rpc/server.go:403
+#   0x96ed57    net/rpc.(*Server).ServeConn+0x637           /nix/store/33fw5m31lfcnk4ff2f0df7j2bxnh8lgk-go-1.26.3/share/go/src/net/rpc/server.go:455
+// some logs have been removed for brevity
+</code></pre>
+<p>To make more sense of what was happening, I decided to look at the underlying OS sockets to see if these many connections were even possible, using <code>lsof</code> to check how many connections a single node had. In this case, we checked a node serving on port <code>4002</code>, and I saw lots of cyclic and idle connections for this node:</p>
+<pre><code class="language-bash">lsof -i :4002 -T qs
+
+COMMAND   PID   USER  FD   TYPE DEVICE SIZE/OFF NODE NAME
+fsm     82568 house  36u  IPv4 247183      0t0  TCP localhost:pxc-spvr-ft (LISTEN)
+fsm     82568 house  69u  IPv4 245336      0t0  TCP localhost:36688-&gt;localhost:pxc-spvr-ft (ESTABLISHED)
+fsm     82568 house  72u  IPv4 247206      0t0  TCP localhost:pxc-spvr-ft-&gt;localhost:36688 (ESTABLISHED)
+fsm     82568 house  99u  IPv4 249045      0t0  TCP localhost:36698-&gt;localhost:pxc-spvr-ft (ESTABLISHED)
+fsm     82568 house 100u  IPv4 250981      0t0  TCP localhost:pxc-spvr-ft-&gt;localhost:36698 (ESTABLISHED)
+fsm     82568 house 111u  IPv4 253027      0t0  TCP localhost:mapx-&gt;localhost:pxc-spvr-ft (ESTABLISHED)
+fsm     82568 house 112u  IPv4 241141      0t0  TCP localhost:pxc-spvr-ft-&gt;localhost:mapx (ESTABLISHED)
+fsm     82568 house 115u  IPv4 236324      0t0  TCP localhost:36710-&gt;localhost:pxc-spvr-ft (ESTABLISHED)
+fsm     82568 house 117u  IPv4 240399      0t0  TCP localhost:36710-&gt;localhost:pxc-spvr-ft (ESTABLISHED)
+fsm     82568 house 139u  IPv4 253035      0t0  TCP localhost:36724-&gt;localhost:pxc-spvr-ft (ESTABLISHED)
+fsm     82568 house 142u  IPv4 245357      0t0  TCP localhost:pxc-spvr-ft-&gt;localhost:36724 (ESTABLISHED)
+fsm     82568 house 161u  IPv4 252059      0t0  TCP localhost:36740 (ESTABLISHED)
+fsm     82568 house 162u  IPv4 238239      0t0  TCP localhost:36740-&gt;localhost:pxc-spvr-ft (ESTABLISHED)
+
+</code></pre>
+<h3 id="3-root-cause">3. Root Cause</h3>
+<hr />
+<p>Throughout continuous debugging, I noticed the issue only happened after an
+election phase of the cluster. Terms would increase, while the number of
+connections and/or goroutines spiked. This helped narrow down at which stage or
+phase the spike had occurred.</p>
+<p>The root cause was that, after a node lost an election, it left those
+connections open. Meanwhile, nodes that had been reached out to, i.e.
+<code>Followers</code>, did not close their connections with others.</p>
+<p>The fix here was to add cleanup code for handling connections after
+opening/closing them, specifically at the <code>Candidate</code> state.</p>
+<p>This was the main code that was added after a node lost an election. If it won,
+those connections would be reused by the node in a <code>Leader</code> state.</p>
+<pre><code class="language-go">func (n *Node) closeConnections() {
+  peers := n.getRPCPeers()
+  for _, p := range peers {
+    if err := p.Close(); err != nil {
+        n.log.Println(err.Error())
+     }
+  }
+}
+
+</code></pre>
+<p>After this fix, the maximum number of goroutines making RPC calls remained at
+twelve across different election terms. We forced new election terms by
+continuously killing the leader and bringing it back, increasing the number of
+nodes and slightly increasing the timeouts. All of this was still run within a
+single process.</p>
+<p>While this is mainly called to clean up after a failed election process, the
+connections are kept alive for Worker routines to send RPCs after the node
+transitions to a <code>Leader</code>, instead of having to recreate new network
+connections. These Workers also have a cleanup function to make sure the
+connections are not left open and that the same issue doesn't happen again.</p>
+<pre><code class="language-go">func (w *Worker) Run(
+    ctx context.Context, leaderId string, peer *Peer, currentTerm uint64, heartbeat time.Duration,
+) {
+    ticker := time.NewTicker(heartbeat)
+    defer func() {
+        ticker.Stop()
+        if peer.rpcConn != nil {
+            if err := peer.rpcConn.Close(); err != nil {
+                w.logger.Error(&quot;worker exiting and failed to close connection with peer&quot;, &quot;err&quot;, err)
+            }
+        }
+        w.logger.Info(&quot;worker exiting, closing connection with peer&quot;)
+
+    }()
+
+    leaderCommit := w.leaderCommit
+
+... more code
+}
+
+</code></pre>
+<h3 id="4-scar">4. Scar</h3>
+<hr />
+<p>Now, for every file, IO buffer, or some sort of 'resource' opened by my
+application, I become a maniac about where and when it's destroyed, closed, who
+is managing it, or returned to the OS.</p>
+<p>However, a better fix that could have been done earlier on would have been to
+ensure that, if the application required keep-alive connections, all nodes
+would dial each other once and save that connection instead of repeatedly
+creating and destroying connections.</p>
+<p>So the current workflow for the application involves a node going from
+<code>Follower</code> state to <code>Candidate</code> state, reaching out to other nodes in the
+cluster by creating RPC connections.</p>
+<p>If the election is successful, the connections are reserved for the <code>Leader</code>,
+and the <code>Leader</code> hands ownership and management of these connections to the
+<code>Worker</code> routines. Otherwise, all the connections created are closed.</p>
+
+<hr />
+
+<p><a href="/takes/takes">← Topics</a></p>
+</body>
+</html>
